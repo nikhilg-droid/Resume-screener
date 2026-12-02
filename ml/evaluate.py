@@ -1,10 +1,14 @@
-"""Compare the fine-tuned BERT (ONNX, exactly as the app runs it) with the Groq LLM zero-shot
-on the hand-checked test set. Writes docs/evaluation.md.
+"""Compare the fine-tuned BERT (ONNX, exactly as the app runs it) with a zero-shot LLM baseline
+on the hand-checked holdout set. Writes docs/evaluation.md.
 
-  python ml/evaluate.py                       # both models (needs GROQ_API_KEY)
-  python ml/evaluate.py --skip-llm            # BERT only
+Metrics: span-level entity F1 (seqeval, macro and micro, per label with precision and recall),
+token accuracy, and latency per text chunk and per whole resume.
 
-LLM answers are cached in data/llm_zero_shot_cache.jsonl, so a re-run does not call Groq again.
+  python ml/evaluate.py                                  # BERT vs Bedrock Nova Lite (AWS credentials)
+  python ml/evaluate.py --llm-provider groq              # BERT vs Groq (GROQ_API_KEY)
+  python ml/evaluate.py --skip-llm                       # BERT only
+
+LLM answers are cached in data/llm_zero_shot_cache.jsonl, so a re-run does not call the LLM again.
 """
 from __future__ import annotations
 
@@ -20,6 +24,7 @@ from seqeval.metrics import classification_report, f1_score
 from datautils import ROOT, align_entities, read_jsonl, write_jsonl
 
 sys.path.insert(0, str(ROOT / "backend"))
+from resume_screener.bedrock import BedrockClient  # noqa: E402
 from resume_screener.llm import GroqClient, LLMError  # noqa: E402
 from resume_screener.ner import OnnxTagger  # noqa: E402
 from resume_screener.text import LABELS, spans_to_bio  # noqa: E402
@@ -40,7 +45,18 @@ def score(true: list[list[str]], pred: list[list[str]]) -> dict:
         "macro_f1": f1_score(true, pred, average="macro", zero_division=0),
         "micro_f1": f1_score(true, pred, average="micro", zero_division=0),
         "per_label": {lab: per_label.get(lab, {}).get("f1-score", 0.0) for lab in LABELS},
+        "per_label_pr": {lab: (per_label.get(lab, {}).get("precision", 0.0), per_label.get(lab, {}).get("recall", 0.0))
+                         for lab in LABELS},
     }
+
+
+def per_resume(rows, times):
+    """Sum chunk times by document: the latency a recruiter waits for one resume."""
+    by_doc: dict[str, float] = {}
+    for r, t in zip(rows, times):
+        if t is not None:
+            by_doc[r.get("doc_id", r["id"])] = by_doc.get(r.get("doc_id", r["id"]), 0.0) + t
+    return list(by_doc.values())
 
 
 def run_bert(rows, model_dir):
@@ -54,10 +70,16 @@ def run_bert(rows, model_dir):
     return preds, times
 
 
-def run_llm(rows, model, sleep):
+def make_client(provider, model):
+    if provider == "bedrock":
+        return BedrockClient(model, os.environ.get("AWS_REGION", "ap-south-1"), max_tokens=2048, temperature=0)
+    return GroqClient(os.environ["GROQ_API_KEY"], model)
+
+
+def run_llm(rows, provider, model, sleep):
     cache_path = ROOT / "data" / "llm_zero_shot_cache.jsonl"
     cache = {(c["id"], c["model"]): c for c in (read_jsonl(cache_path) if cache_path.exists() else [])}
-    client = GroqClient(os.environ["GROQ_API_KEY"], model)
+    client = make_client(provider, model)
     preds, times = [], []
     for i, r in enumerate(rows):
         key = (r["id"], model)
@@ -82,12 +104,12 @@ def run_llm(rows, model, sleep):
         ents = c["entities"] if isinstance(c["entities"], list) else []
         _, tags = spans_to_bio(r["text"], align_entities(r["text"], [e for e in ents if isinstance(e, dict)]))
         preds.append(tags)
-        if c["seconds"] is not None:
-            times.append(c["seconds"])
+        times.append(c["seconds"])
     return preds, times
 
 
 def fmt_ms(times):
+    times = [t for t in times if t is not None]
     if not times:
         return "n/a"
     ms = statistics.median(times) * 1000
@@ -98,10 +120,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", default="data/test.jsonl")
     ap.add_argument("--model-dir", default="models/resume-ner")
-    ap.add_argument("--llm-model", default=os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"))
+    ap.add_argument("--llm-provider", choices=["bedrock", "groq"], default="bedrock")
+    ap.add_argument("--llm-model", default=None,
+                    help="default: BEDROCK_MODEL_ID or amazon.nova-lite-v1:0 (bedrock), GROQ_MODEL or llama-3.1-8b-instant (groq)")
     ap.add_argument("--skip-llm", action="store_true")
     ap.add_argument("--sleep", type=float, default=2.0)
     args = ap.parse_args()
+    if args.llm_model is None:
+        args.llm_model = (os.environ.get("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0") if args.llm_provider == "bedrock"
+                          else os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"))
 
     rows = read_jsonl(ROOT / args.test)
     true = [r["tags"] for r in rows]
@@ -109,12 +136,13 @@ def main():
     results = {}
 
     preds, times = run_bert(rows, ROOT / args.model_dir)
-    results["Fine-tuned DistilBERT (ONNX, int8)"] = (score(true, preds), fmt_ms(times))
+    results["Fine-tuned DistilBERT (ONNX, int8)"] = (score(true, preds), fmt_ms(times), fmt_ms(per_resume(rows, times)))
     print(classification_report(true, preds, digits=3, zero_division=0))
 
     if not args.skip_llm:
-        preds, times = run_llm(rows, args.llm_model, args.sleep)
-        results[f"Groq {args.llm_model}, zero-shot"] = (score(true, preds), fmt_ms(times))
+        preds, times = run_llm(rows, args.llm_provider, args.llm_model, args.sleep)
+        name = f"{'Bedrock' if args.llm_provider == 'bedrock' else 'Groq'} {args.llm_model}, zero-shot"
+        results[name] = (score(true, preds), fmt_ms(times), fmt_ms(per_resume(rows, times)))
         print(classification_report(true, preds, digits=3, zero_division=0))
 
     lines = [
@@ -123,23 +151,28 @@ def main():
         f"Test set: `{args.test}`, {len(rows)} examples ({checked} hand-checked), never used in training.",
         "F1 is entity-level (seqeval): an entity counts only if its span and label are both exactly right.",
         "Token accuracy counts every word, including the many `O` words, so it always looks high.",
-        "Time is the median for one text: BERT on this machine's CPU, the LLM including the network round trip.",
+        "Times are medians: per text chunk, and per resume (all its chunks). BERT runs on this machine's CPU;",
+        "the LLM time includes the network round trip.",
         "",
-        "| Model | Token accuracy | Macro F1 | Micro F1 | Time per text |",
-        "|---|---|---|---|---|",
+        "| Model | Token accuracy | Macro F1 | Micro F1 | Time per chunk | Time per resume |",
+        "|---|---|---|---|---|---|",
     ]
-    for name, (s, ms) in results.items():
-        lines.append(f"| {name} | {s['token_accuracy']:.3f} | {s['macro_f1']:.3f} | {s['micro_f1']:.3f} | {ms} |")
+    for name, (s, ms, ms_doc) in results.items():
+        lines.append(f"| {name} | {s['token_accuracy']:.3f} | {s['macro_f1']:.3f} | {s['micro_f1']:.3f} | {ms} | {ms_doc} |")
     lines += ["", "## F1 per label", "", "| Model | " + " | ".join(LABELS) + " |",
               "|---|" + "---|" * len(LABELS)]
-    for name, (s, _) in results.items():
+    for name, (s, *_) in results.items():
         lines.append(f"| {name} | " + " | ".join(f"{s['per_label'][l]:.3f}" for l in LABELS) + " |")
+    lines += ["", "## Precision / recall per label", "", "| Model | " + " | ".join(LABELS) + " |",
+              "|---|" + "---|" * len(LABELS)]
+    for name, (s, *_) in results.items():
+        lines.append(f"| {name} | " + " | ".join(f"{p:.2f} / {r:.2f}" for p, r in (s['per_label_pr'][l] for l in LABELS)) + " |")
     lines += ["", "## Decision", "",
               "_Write one sentence here: which model you would put in production, and why._", ""]
     out = ROOT / "docs" / "evaluation.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {out}")
-    print(json.dumps({k: v[0] | {"time": v[1]} for k, v in results.items()}, indent=1))
+    print(json.dumps({k: v[0] | {"time_per_chunk": v[1], "time_per_resume": v[2]} for k, v in results.items()}, indent=1))
 
 
 if __name__ == "__main__":
