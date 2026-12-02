@@ -28,7 +28,7 @@ OUT = "resume-ner"
 SEED = 42"""),
 ("code", """import os
 if not os.path.exists(TRAIN_FILE):
-    !git clone -q {REPO_URL}
+    !git clone -q {REPO_URL} resume-screener
 print(os.path.exists(TRAIN_FILE))"""),
 ("md", "## 1. Data"),
 ("code", """import json, random
