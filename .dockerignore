@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!backend/resume_screener/**
+!backend/lambda_handler.py
+**/__pycache__
