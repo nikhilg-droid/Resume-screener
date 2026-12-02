@@ -54,6 +54,11 @@ def _llm():
     if s.llm_provider == "groq":
         from .llm import GroqClient
         return GroqClient(s.groq_api_key, s.groq_model) if s.groq_api_key else None
+    if s.llm_provider == "sarvam":
+        from .llm import SARVAM_URL, GroqClient
+        if not s.sarvam_api_key:
+            return None
+        return GroqClient(s.sarvam_api_key, s.sarvam_model, url=SARVAM_URL, auth_header="api-subscription-key")
     from .bedrock import BedrockClient
     return BedrockClient(s.bedrock_model_id, s.aws_region)
 
@@ -61,7 +66,8 @@ def _llm():
 def get_llm():
     llm = _llm()
     if llm is None:
-        raise HTTPException(503, "No LLM configured: set LLM_PROVIDER=bedrock, or GROQ_API_KEY with LLM_PROVIDER=groq")
+        raise HTTPException(503, "No LLM configured: set LLM_PROVIDER=bedrock, or LLM_PROVIDER=sarvam with SARVAM_API_KEY, "
+                                 "or LLM_PROVIDER=groq with GROQ_API_KEY")
     return llm
 
 

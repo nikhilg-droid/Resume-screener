@@ -1,5 +1,5 @@
 """All settings come from environment variables (Lambda or Vercel project settings).
-This is the only module that reads secrets (GROQ_API_KEY, GITHUB_TOKEN). AWS credentials are
+This is the only module that reads secrets (GROQ_API_KEY, SARVAM_API_KEY, GITHUB_TOKEN). AWS credentials are
 never read here: boto3 takes them from the Lambda execution role."""
 from __future__ import annotations
 
@@ -12,11 +12,13 @@ DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 @dataclass(frozen=True)
 class Settings:
     database_url: str
-    llm_provider: str  # bedrock | groq
+    llm_provider: str  # bedrock | sarvam | groq
     bedrock_model_id: str
     aws_region: str
     groq_api_key: str | None
     groq_model: str
+    sarvam_api_key: str | None
+    sarvam_model: str
     model_dir: str | None
     model_repo: str | None
     s3_bucket: str | None
@@ -43,6 +45,8 @@ def get_settings() -> Settings:
         aws_region=env("AWS_REGION", "ap-south-1"),
         groq_api_key=env("GROQ_API_KEY") or None,
         groq_model=env("GROQ_MODEL", "llama-3.1-8b-instant"),
+        sarvam_api_key=env("SARVAM_API_KEY") or None,
+        sarvam_model=env("SARVAM_MODEL", "sarvam-105b"),
         model_dir=env("MODEL_DIR", "models/resume-ner"),
         model_repo=env("MODEL_REPO") or None,
         s3_bucket=env("S3_BUCKET") or None,
@@ -50,3 +54,7 @@ def get_settings() -> Settings:
         allowed_origins=[o.strip() for o in env("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()],
         allowed_origin_regex=env("ALLOWED_ORIGIN_REGEX") or None,
     )
+
+
+def llm_model_name(s: Settings) -> str:
+    return {"bedrock": s.bedrock_model_id, "sarvam": s.sarvam_model}.get(s.llm_provider, s.groq_model)

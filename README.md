@@ -52,8 +52,8 @@ uvicorn resume_screener.main:app --app-dir backend --reload --port 8000
 cd frontend && npm install && npm run dev         # http://localhost:5173, /api proxied to :8000
 ```
 The API needs the model files in `models/resume-ner/` (`MODEL_DIR`), or `MODEL_REPO` set to download them.
-Bedrock calls use your local AWS credentials (`aws configure`); set `LLM_PROVIDER=groq` + `GROQ_API_KEY` to use Groq
-for fit reports instead (the agent needs Bedrock).
+Bedrock calls use your local AWS credentials (`aws configure`). Without AWS, set `LLM_PROVIDER=sarvam` +
+`SARVAM_API_KEY` (or `groq` + `GROQ_API_KEY`): fit reports and the agent both work, through OpenAI-style tool calling.
 
 ## Build the model
 1. **Training data** (an LLM writes and labels made-up resumes and JDs):

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import deps
 from .agent.loop import MAX_STEPS, agent_input_hash, run_agent
 from .agent.tools import ToolContext
-from .config import get_settings
+from .config import get_settings, llm_model_name
 from .db import AgentRun, Candidate, Entity, FitReport, Job, RecruiterAction
 from .github import find_github_url
 from .llm import LLMError, build_fit_messages, fit_input_hash, parse_fit_report
@@ -225,9 +225,8 @@ def health():
 def public_config():
     """Which features the server has switched on. No secrets."""
     s = get_settings()
-    model = s.bedrock_model_id if s.llm_provider == "bedrock" else s.groq_model
-    return {"llm_provider": s.llm_provider, "llm_model": model, "s3_uploads": deps.s3_configured(),
-            "agent": s.llm_provider == "bedrock", "max_agent_steps": MAX_STEPS}
+    return {"llm_provider": s.llm_provider, "llm_model": llm_model_name(s), "s3_uploads": deps.s3_configured(),
+            "agent": True, "max_agent_steps": MAX_STEPS}
 
 
 @app.post("/api/jobs", status_code=201)
@@ -386,7 +385,7 @@ def ask_agent(job_id: int, body: AgentIn, db: Session = Depends(deps.get_db), ll
               github=Depends(deps.get_github)):
     job = get_job_or_404(db, job_id)
     if not hasattr(llm, "converse"):
-        raise HTTPException(503, "The agent needs a tool-calling model on Amazon Bedrock: set LLM_PROVIDER=bedrock")
+        raise HTTPException(503, "The agent needs a tool-calling model: set LLM_PROVIDER to bedrock, sarvam or groq (Amazon Bedrock is the default)")
     ctx = ToolContext(db=db, job=job, github=github)
     model = getattr(llm, "model", "unknown")
     key = agent_input_hash(model, ctx, body.question)

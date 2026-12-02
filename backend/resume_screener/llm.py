@@ -12,6 +12,7 @@ import httpx
 from .matching import SkillMatch
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+SARVAM_URL = "https://api.sarvam.ai/v1/chat/completions"
 MAX_RESUME_CHARS = 6000
 MAX_JD_CHARS = 3000
 
@@ -30,13 +31,7 @@ class GroqClient:
         value = f"Bearer {api_key}" if auth_header == "Authorization" else api_key
         self._client = httpx.Client(headers={auth_header: value}, timeout=60, transport=transport)
 
-    def chat_json(self, messages: list[dict]) -> dict:
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0.2,
-            "response_format": {"type": "json_object"},
-        }
+    def _post(self, body: dict) -> dict:
         try:
             r = self._client.post(self.url, json=body)
         except httpx.HTTPError as e:
@@ -46,9 +41,74 @@ class GroqClient:
         if r.status_code >= 400:
             raise LLMError(f"LLM returned HTTP {r.status_code}")
         try:
-            return json.loads(r.json()["choices"][0]["message"]["content"])
-        except (KeyError, IndexError, ValueError) as e:
+            return r.json()
+        except ValueError as e:
+            raise LLMError("LLM reply was not JSON") from e
+
+    def chat_json(self, messages: list[dict]) -> dict:
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.2,
+            "response_format": {"type": "json_object"},
+        }
+        try:
+            return json.loads(self._post(body)["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError, ValueError) as e:
             raise LLMError("LLM reply was not valid JSON") from e
+
+    def converse(self, messages: list[dict], system: str | None = None,
+                 tools: list[dict] | None = None) -> dict:
+        """The agent loop speaks the Bedrock Converse format. Translate it to OpenAI-style
+        chat completions with function tools and back, so the same loop runs on Groq or Sarvam."""
+        body: dict = {"model": self.model, "messages": converse_to_openai(messages, system), "temperature": 0.2}
+        if tools:
+            body["tools"] = [{"type": "function", "function": {
+                "name": t["name"], "description": t["description"], "parameters": t["inputSchema"]["json"]}}
+                for t in tools]
+        reply = self._post(body)
+        try:
+            message = reply["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise LLMError("LLM reply had no message") from e
+        content: list[dict] = []
+        if (message.get("content") or "").strip():
+            content.append({"text": message["content"].strip()})
+        for call in message.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except ValueError:
+                args = fn.get("arguments")  # fails the tool's schema check and is reported to the model
+            content.append({"toolUse": {"toolUseId": call.get("id", ""), "name": fn.get("name", ""), "input": args}})
+        usage = reply.get("usage") or {}
+        return {
+            "output": {"message": {"role": "assistant", "content": content}},
+            "stopReason": "tool_use" if any("toolUse" in c for c in content) else "end_turn",
+            "usage": {"inputTokens": usage.get("prompt_tokens", 0), "outputTokens": usage.get("completion_tokens", 0)},
+        }
+
+
+def converse_to_openai(messages: list[dict], system: str | None = None) -> list[dict]:
+    out: list[dict] = [{"role": "system", "content": system}] if system else []
+    for m in messages:
+        texts = [c["text"] for c in m["content"] if "text" in c]
+        if m["role"] == "assistant":
+            msg: dict = {"role": "assistant", "content": "\n".join(texts)}
+            calls = [c["toolUse"] for c in m["content"] if "toolUse" in c]
+            if calls:
+                msg["tool_calls"] = [{"id": u["toolUseId"], "type": "function", "function": {
+                    "name": u["name"], "arguments": json.dumps(u["input"])}} for u in calls]
+            out.append(msg)
+            continue
+        for c in m["content"]:
+            if "toolResult" in c:
+                r = c["toolResult"]
+                parts = [json.dumps(p["json"]) if "json" in p else p.get("text", "") for p in r["content"]]
+                out.append({"role": "tool", "tool_call_id": r["toolUseId"], "content": "\n".join(parts)})
+        if texts:
+            out.append({"role": "user", "content": "\n".join(texts)})
+    return out
 
 
 SYSTEM_PROMPT = """You help a recruiter screen resumes for one job.
