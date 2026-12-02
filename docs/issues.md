@@ -17,3 +17,11 @@ Each issue is closed by the commits that make its tests pass.
 12. **Evaluation.** BERT vs Groq zero-shot: token accuracy, macro F1, per-label F1, time per text.
 13. **Deploy to Vercel.** Neon from the Marketplace, `GROQ_API_KEY` and `MODEL_REPO` as environment variables.
 14. **Filter implausible entities.** Drop punctuation, stopwords and number-less experience before the UI.
+15. **Bedrock client.** Converse API for fit reports and tool calls; throttling and access errors become clear 503s.
+16. **PII scrubber.** Mask emails, phones, street addresses and profile links; replace names with candidate IDs before any LLM call.
+17. **Agent tools.** compare_candidates, skill_gap_summary, rerank, normalize_skill, search_candidate_pool, verify_github_profile, draft_recruiter_action; JSON-schema validated, scoped to the job.
+18. **Agent loop.** Converse tool-calling loop capped at 5 steps, trace stored and cached in agent_runs.
+19. **Drafts need confirmation.** Edit, confirm or discard drafted outreach; only confirmation changes status.
+20. **S3 batch upload.** Pre-signed PUTs from the browser, PyMuPDF extraction in batches, per-file errors.
+21. **Lambda deployment.** Container with the model baked in, Function URL, CORS for the Vercel origin, least-privilege IAM role.
+22. **Agent UI.** Chat with expandable tool trace, example questions, drafted outreach panel, batch upload progress.
