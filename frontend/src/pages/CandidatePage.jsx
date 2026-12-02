@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
-import { Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar } from '../components.jsx'
+import { Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar, StatusBadge } from '../components.jsx'
 
 export default function CandidatePage() {
   const { candidateId } = useParams()
@@ -16,6 +16,14 @@ export default function CandidatePage() {
   if (error && !c) return <ErrorBox error={error} />
   if (!c) return <p className="muted">Loading…</p>
 
+  async function toggleShortlist() {
+    try {
+      setC(await api.setCandidateStatus(c.id, c.status === 'shortlisted' ? 'new' : 'shortlisted'))
+    } catch (err) {
+      setError(err)
+    }
+  }
+
   async function remove() {
     if (!confirm(`Delete ${c.label}?`)) return
     await api.deleteCandidate(c.id)
@@ -26,9 +34,17 @@ export default function CandidatePage() {
     <>
       <p><Link to={`/jobs/${c.job_id}`}>← Shortlist</Link></p>
       <div className="row space">
-        <h1>{c.label}</h1>
-        <button className="danger" onClick={remove}>Delete</button>
+        <h1>{c.label} <span className="muted">{c.ref}</span> <StatusBadge status={c.status} /></h1>
+        <div className="row">
+          {['new', 'shortlisted'].includes(c.status) && (
+            <button className="secondary" onClick={toggleShortlist}>
+              {c.status === 'shortlisted' ? 'Remove from shortlist' : 'Shortlist'}
+            </button>
+          )}
+          <button className="danger" onClick={remove}>Delete</button>
+        </div>
       </div>
+      <ErrorBox error={error} />
 
       <div className="grid-2">
         <section className="card">
@@ -36,6 +52,7 @@ export default function CandidatePage() {
           <ScoreBar score={c.match.score} />
           <p><strong>Has:</strong> <Chips items={c.match.matched} kind="ok" /></p>
           <p><strong>Missing:</strong> <Chips items={c.match.missing} kind="miss" /></p>
+          {c.github_url && <p><strong>GitHub:</strong> <a href={c.github_url} target="_blank" rel="noreferrer">{c.github_url}</a> <span className="muted small">(the agent can verify it)</span></p>}
           <h2>Pulled from the resume</h2>
           <dl className="facts">
             {Object.entries(LABEL_NAMES).map(([k, name]) => (

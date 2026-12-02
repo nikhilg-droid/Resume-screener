@@ -54,3 +54,9 @@ export function HighlightedResume({ text, entities }) {
     </>
   )
 }
+
+const STATUS_TEXT = { new: 'new', shortlisted: 'shortlisted', invited: 'invited', rejected: 'rejected' }
+
+export function StatusBadge({ status }) {
+  return <span className={`status status-${status}`}>{STATUS_TEXT[status] || status}</span>
+}

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
-import { Chips, ErrorBox, ScoreBar } from '../components.jsx'
+import { Chips, ErrorBox, ScoreBar, StatusBadge } from '../components.jsx'
 import { SAMPLE_RESUMES } from '../samples.js'
+import AgentPanel, { DraftActions } from './AgentPanel.jsx'
 
 export default function JobPage() {
   const { jobId } = useParams()
   const [job, setJob] = useState(null)
   const [rows, setRows] = useState(null)
   const [error, setError] = useState(null)
+  const [config, setConfig] = useState(null)
+  const [version, setVersion] = useState(0)
 
   const load = useCallback(() => {
     Promise.all([api.getJob(jobId), api.shortlist(jobId)])
@@ -17,6 +20,8 @@ export default function JobPage() {
   }, [jobId])
 
   useEffect(load, [load])
+  useEffect(() => { api.config().then(setConfig).catch(() => setConfig({})) }, [])
+  const refresh = () => { load(); setVersion((v) => v + 1) }
 
   if (error && !job) return <ErrorBox error={error} />
   if (!job) return <p className="muted">Loading…</p>
@@ -33,7 +38,7 @@ export default function JobPage() {
             <pre className="resume">{job.description}</pre>
           </details>
         </section>
-        <AddCandidate jobId={job.id} onAdded={load} />
+        <AddCandidate jobId={job.id} onAdded={load} s3={!!config?.s3_uploads} />
       </div>
 
       <section className="card">
@@ -42,12 +47,13 @@ export default function JobPage() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>#</th><th>Candidate</th><th>Match</th><th>Has</th><th>Missing</th><th>Exp.</th><th>Degree</th></tr>
+                <tr><th>#</th><th>ID</th><th>Candidate</th><th>Match</th><th>Has</th><th>Missing</th><th>Exp.</th><th>Degree</th><th>Status</th></tr>
               </thead>
               <tbody>
                 {rows.map((c, i) => (
                   <tr key={c.id}>
                     <td>{i + 1}</td>
+                    <td className="muted">{c.ref}</td>
                     <td>
                       <Link to={`/candidates/${c.id}`}>{c.label}</Link>
                       {c.source === 'pdf' && <span className="badge">PDF</span>}
@@ -58,6 +64,7 @@ export default function JobPage() {
                     <td><Chips items={c.match.missing} kind="miss" /></td>
                     <td>{c.years_experience != null ? `${c.years_experience} y` : '—'}</td>
                     <td>{c.entity_groups.DEGREE?.join(', ') || '—'}</td>
+                    <td><StatusBadge status={c.status} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -65,6 +72,13 @@ export default function JobPage() {
           </div>
         )}
       </section>
+
+      {config?.agent === false ? (
+        <section className="card"><p className="muted">The agent needs Amazon Bedrock (LLM_PROVIDER=bedrock on the server).</p></section>
+      ) : (
+        <AgentPanel jobId={job.id} rows={rows} onChange={refresh} />
+      )}
+      <DraftActions jobId={job.id} version={version} onChange={load} />
     </>
   )
 }
@@ -107,11 +121,29 @@ function SkillsEditor({ job, onSaved }) {
   )
 }
 
-function AddCandidate({ jobId, onAdded }) {
+function AddCandidate({ jobId, onAdded, s3 }) {
   const [text, setText] = useState('')
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [progress, setProgress] = useState('')
+  const [batch, setBatch] = useState(null)
+
+  async function uploadFiles(files) {
+    setBusy(true)
+    setError(null)
+    setBatch(null)
+    try {
+      const out = await api.uploadBatch(jobId, files, { s3, onProgress: setProgress })
+      setBatch(out)
+      onAdded()
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+      setProgress('')
+    }
+  }
 
   async function run(fn) {
     setBusy(true)
@@ -148,10 +180,17 @@ function AddCandidate({ jobId, onAdded }) {
       </form>
       <div className="upload">
         <label className="file">
-          or upload a PDF
-          <input type="file" accept="application/pdf,.pdf" disabled={busy}
-            onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) run(() => api.uploadPdf(jobId, f)) }} />
+          or upload PDF resumes (select many at once{s3 ? '; files go straight to S3' : ''})
+          <input type="file" accept="application/pdf,.pdf" multiple disabled={busy}
+            onChange={(e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) uploadFiles(fs) }} />
         </label>
+        {progress && <p className="muted small">{progress}</p>}
+        {batch && (
+          <p className="small">
+            Added {batch.created} candidate{batch.created === 1 ? '' : 's'}.
+            {batch.errors.length > 0 && ` ${batch.errors.length} failed: ` + batch.errors.map((e) => `${e.filename} (${e.error})`).join(', ')}
+          </p>
+        )}
       </div>
       <ErrorBox error={error} />
     </section>
