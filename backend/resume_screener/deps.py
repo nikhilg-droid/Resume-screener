@@ -1,5 +1,5 @@
-"""FastAPI dependencies. Each heavy thing (DB engine, ONNX model, Groq client) is built once
-per server process and reused. Tests replace these with app.dependency_overrides."""
+"""FastAPI dependencies. Each heavy thing (DB engine, ONNX model, LLM, S3, GitHub client) is
+built once per server process and reused. Tests replace these with app.dependency_overrides."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import init_db
-from .llm import GroqClient
+from .github import GitHubClient
 from .ner import WordTagger, load_tagger
 
 
@@ -49,13 +49,46 @@ def get_tagger() -> WordTagger:
 
 
 @lru_cache
-def _llm() -> GroqClient | None:
+def _llm():
     s = get_settings()
-    return GroqClient(s.groq_api_key, s.groq_model) if s.groq_api_key else None
+    if s.llm_provider == "groq":
+        from .llm import GroqClient
+        return GroqClient(s.groq_api_key, s.groq_model) if s.groq_api_key else None
+    from .bedrock import BedrockClient
+    return BedrockClient(s.bedrock_model_id, s.aws_region)
 
 
 def get_llm():
     llm = _llm()
     if llm is None:
-        raise HTTPException(503, "GROQ_API_KEY is not set on the server")
+        raise HTTPException(503, "No LLM configured: set LLM_PROVIDER=bedrock, or GROQ_API_KEY with LLM_PROVIDER=groq")
     return llm
+
+
+@lru_cache
+def _storage():
+    s = get_settings()
+    if not s.s3_bucket:
+        return None
+    from .storage import S3Storage
+    return S3Storage(s.s3_bucket, s.aws_region)
+
+
+def get_storage():
+    storage = _storage()
+    if storage is None:
+        raise HTTPException(503, "S3 uploads are not configured: set S3_BUCKET on the server")
+    return storage
+
+
+def s3_configured() -> bool:
+    return bool(get_settings().s3_bucket)
+
+
+@lru_cache
+def _github() -> GitHubClient:
+    return GitHubClient(get_settings().github_token)
+
+
+def get_github() -> GitHubClient:
+    return _github()
