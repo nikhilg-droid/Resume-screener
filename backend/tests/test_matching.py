@@ -41,3 +41,39 @@ def test_parse_years_reads_numbers_in_experience_phrases():
     assert parse_years("5+ years of experience") == 5
     assert parse_years("2.5 yrs") == 2.5
     assert parse_years("eighteen months") is None
+
+
+def test_normalize_maps_spelling_variants_to_one_canonical_skill():
+    for variant in ["ReactJS", "React.js", "react", "React JS", "react-js"]:
+        assert normalize_skill(variant) == "react", variant
+    assert normalize_skill("NodeJS") == normalize_skill("Node.js")
+    assert normalize_skill("Golang") == "go"
+    assert normalize_skill("Scikit Learn") == "scikit-learn"
+    assert normalize_skill("PowerBI") == normalize_skill("Power BI")
+
+
+def test_is_known_skill_reports_alias_hits():
+    from resume_screener.matching import is_known_variant
+    assert is_known_variant("ReactJS")
+    assert not is_known_variant("Underwater basket weaving")
+
+
+def test_weighted_match_counts_must_haves_double():
+    from resume_screener.matching import weighted_match
+    m = weighted_match(["Python", "AWS"], ["Docker"], ["python", "docker"])
+    # (2*1 + 1*1) / (2*2 + 1*1) = 3/5
+    assert m.score == 60
+    assert m.matched_must == ["Python"] and m.missing_must == ["AWS"]
+    assert m.matched_nice == ["Docker"] and m.missing_nice == []
+
+
+def test_weighted_match_ignores_nice_to_have_that_is_also_must_have():
+    from resume_screener.matching import weighted_match
+    m = weighted_match(["Python"], ["python", "SQL"], ["Python"])
+    assert m.missing_nice == ["SQL"] and m.matched_nice == []
+    assert m.score == 67
+
+
+def test_weighted_match_with_no_weights_is_zero():
+    from resume_screener.matching import weighted_match
+    assert weighted_match([], [], ["Python"]).score == 0
