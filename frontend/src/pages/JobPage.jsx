@@ -73,11 +73,7 @@ export default function JobPage() {
         )}
       </section>
 
-      {config?.agent === false ? (
-        <section className="card"><p className="muted">The agent needs Amazon Bedrock (LLM_PROVIDER=bedrock on the server).</p></section>
-      ) : (
-        <AgentPanel jobId={job.id} rows={rows} onChange={refresh} />
-      )}
+      <AgentPanel jobId={job.id} rows={rows} onChange={refresh} config={config} />
       <DraftActions jobId={job.id} version={version} onChange={load} />
     </>
   )

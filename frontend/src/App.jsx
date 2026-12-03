@@ -8,7 +8,7 @@ export default function App() {
     <>
       <header className="topbar">
         <Link to="/" className="brand">Resume Screener</Link>
-        <span className="tagline">DistilBERT NER · Bedrock agent</span>
+        <span className="tagline">DistilBERT NER · tool-calling agent</span>
       </header>
       <main className="container">
         <Routes>

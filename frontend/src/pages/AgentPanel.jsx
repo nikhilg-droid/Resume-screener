@@ -45,7 +45,9 @@ function Trace({ run }) {
   )
 }
 
-export default function AgentPanel({ jobId, rows, onChange }) {
+const PROVIDERS = { bedrock: 'Amazon Bedrock', sarvam: 'Sarvam', groq: 'Groq' }
+
+export default function AgentPanel({ jobId, rows, onChange, config }) {
   const [runs, setRuns] = useState([])
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,7 +78,8 @@ export default function AgentPanel({ jobId, rows, onChange }) {
     <section className="card">
       <h2>Ask the agent</h2>
       <p className="muted small">
-        The agent plans tool calls on Amazon Bedrock (at most 5 steps); Python runs every filter, score and
+        The agent plans tool calls on {PROVIDERS[config?.llm_provider] || 'the LLM'}{config?.llm_model ? ` (${config.llm_model})` : ''},
+        at most {config?.max_agent_steps ?? 5} steps; Python runs every filter, score and
         GitHub check. It sees candidate IDs only, never names or contact details.
       </p>
       <div className="chat">
