@@ -23,7 +23,7 @@ The hand-checked test set is **not** used here. It is only used by `ml/evaluate.
 REPO_URL = "https://github.com/nikhilg-droid/Resume-screener.git"   # or upload data/train.jsonl by hand
 TRAIN_FILE = "resume-screener/data/train.jsonl"
 MODEL_NAME = "distilbert-base-cased"   # cased: capital letters help spot names of colleges and companies
-HF_REPO = "1233knfx/resume-ner-distilbert-onnx"
+HF_REPO = ""   # leave empty to use <your HF username>/resume-ner-distilbert-onnx
 EPOCHS = 5
 LR = 5e-5
 OUT = "resume-ner"
@@ -159,9 +159,15 @@ for r in val_rows[:100]:
     agree += (onnx_pred == pt_pred).sum(); total += onnx_pred.size
 print(f"ONNX vs PyTorch token agreement: {agree / total:.2%}")"""),
 ("md", "## 5. Upload to the Hugging Face Hub\nThe back end downloads these three files on a cold start (set `MODEL_REPO` on Vercel)."),
-("code", """from huggingface_hub import HfApi, login
-login()  # paste a write token from huggingface.co/settings/tokens
+("code", """# Run this cell, paste a WRITE token from huggingface.co/settings/tokens and click Login.
+# In Colab the box does not block, so wait for "Login successful" before running the next cell.
+from huggingface_hub import login
+login()
+"""),
+("code", """from huggingface_hub import HfApi
 api = HfApi()
+if "/" not in HF_REPO or HF_REPO.startswith("<"):
+    HF_REPO = f"{api.whoami()['name']}/resume-ner-distilbert-onnx"  # your username, from the token
 api.create_repo(HF_REPO, exist_ok=True)
 api.upload_folder(folder_path=OUT, repo_id=HF_REPO, allow_patterns=["model.onnx", "tokenizer.json", "labels.json"])
 print(f"https://huggingface.co/{HF_REPO}")"""),
