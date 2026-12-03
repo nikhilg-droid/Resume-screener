@@ -16,7 +16,9 @@ Runs on a free Colab / Kaggle T4 GPU in about 10 minutes.
 5. Upload `model.onnx`, `tokenizer.json`, `labels.json` to the Hugging Face Hub
 
 The hand-checked test set is **not** used here. It is only used by `ml/evaluate.py`."""),
-("code", """!pip -q install "transformers==4.47.1" "datasets==3.2.0" "seqeval==1.2.2" "onnx==1.17.0" "onnxruntime==1.20.1" "accelerate>=1.2" huggingface_hub"""),
+("code", """# onnx / onnxruntime are not pinned: Colab moves to new Python versions and old pins have no wheels.
+# The export cell writes a model that the back end's onnxruntime 1.20 can still load.
+!pip -q install "transformers==4.47.1" "datasets==3.2.0" "seqeval==1.2.2" "onnx>=1.17" "onnxruntime>=1.20.1" onnxscript "accelerate>=1.2" huggingface_hub"""),
 ("code", """# --- settings ---
 REPO_URL = "https://github.com/nikhilg-droid/Resume-screener.git"   # or upload data/train.jsonl by hand
 TRAIN_FILE = "resume-screener/data/train.jsonl"
@@ -115,14 +117,28 @@ from onnxruntime.quantization import QuantType, quantize_dynamic
 os.makedirs(OUT, exist_ok=True)
 model = trainer.model.to("cpu").eval()
 sample = tokenizer(["Python", "at", "Infosys"], is_split_into_words=True, return_tensors="pt")
-torch.onnx.export(
-    model, (sample["input_ids"], sample["attention_mask"]), f"{OUT}/model-fp32.onnx",
+export_args = dict(
     input_names=["input_ids", "attention_mask"], output_names=["logits"],
     dynamic_axes={"input_ids": {0: "batch", 1: "seq"}, "attention_mask": {0: "batch", 1: "seq"},
                   "logits": {0: "batch", 1: "seq"}},
     opset_version=17)
+try:  # classic exporter (newer torch defaults to the dynamo exporter)
+    torch.onnx.export(model, (sample["input_ids"], sample["attention_mask"]), f"{OUT}/model-fp32.onnx",
+                      dynamo=False, **export_args)
+except TypeError:  # older torch without the dynamo argument
+    torch.onnx.export(model, (sample["input_ids"], sample["attention_mask"]), f"{OUT}/model-fp32.onnx", **export_args)
 quantize_dynamic(f"{OUT}/model-fp32.onnx", f"{OUT}/model.onnx", weight_type=QuantType.QInt8)
-os.remove(f"{OUT}/model-fp32.onnx")
+for f in Path(OUT).glob("model-fp32.onnx*"):
+    f.unlink()
+
+# The back end runs onnxruntime 1.20, which reads ONNX IR version 10 at most. Newer onnx
+# releases stamp a higher number on the same operators, so cap it.
+import onnx
+m = onnx.load(f"{OUT}/model.onnx")
+if m.ir_version > 10:
+    m.ir_version = 10
+    onnx.save(m, f"{OUT}/model.onnx")
+print("IR version", m.ir_version, "| opsets", {o.domain or "ai.onnx": o.version for o in m.opset_import})
 
 # The app loads the fast tokenizer from tokenizer.json and the tag list from labels.json
 tokenizer.backend_tokenizer.save(f"{OUT}/tokenizer.json")
