@@ -19,7 +19,10 @@ Browser (Vercel) ──HTTPS──▶ Lambda Function URL ──▶ FastAPI cont
 3. **Neon**: create a project (free plan) and copy its connection string.
 
 ## 2. Deploy the back end
-Needs the AWS CLI (logged in with an admin profile), Docker and `envsubst`.
+Needs the AWS CLI v2 (`aws configure` with your access key), Docker and Python. On Windows run it from
+**Git Bash** with Docker Desktop running; the script handles CRLF output and Git Bash path rewriting.
+It first calls Bedrock with `apac.amazon.nova-lite-v1:0`, then `amazon.nova-lite-v1:0`, and stops before creating
+anything if neither answers (set `BEDROCK_MODEL_ID` to force one).
 
 ```bash
 export MODEL_REPO=<hf-user>/resume-ner-distilbert-onnx
