@@ -9,6 +9,7 @@
 #   export DATABASE_URL='postgresql://...neon.tech/neondb?sslmode=require'
 #   export GITHUB_TOKEN=...            # optional, read-only token for batch GitHub checks
 #   export BEDROCK_MODEL_ID=...        # optional; by default the first Nova Lite ID that answers
+#   export PERMISSIONS_BOUNDARY=arn:aws:iam::<acct>:policy/...  # if your account requires one on new roles
 #   bash infra/deploy_lambda.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -90,7 +91,10 @@ aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-conf
 
 echo "== IAM role (least privilege: chosen Bedrock models, this bucket's uploads/, own logs)"
 if ! aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
-  aws iam create-role --role-name "$ROLE" --assume-role-policy-document file://infra/lambda-trust-policy.json >/dev/null
+  BOUNDARY_ARGS=()
+  [ -n "${PERMISSIONS_BOUNDARY:-}" ] && BOUNDARY_ARGS=(--permissions-boundary "$PERMISSIONS_BOUNDARY")
+  aws iam create-role --role-name "$ROLE" --assume-role-policy-document file://infra/lambda-trust-policy.json \
+    "${BOUNDARY_ARGS[@]}" >/dev/null
   sleep 10  # new roles take a few seconds to be usable by Lambda
 fi
 render infra/lambda-policy.template.json "$TMP/policy.json"

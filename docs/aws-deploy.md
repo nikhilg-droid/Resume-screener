@@ -22,7 +22,8 @@ Browser (Vercel) ──HTTPS──▶ Lambda Function URL ──▶ FastAPI cont
 Needs the AWS CLI v2 (`aws configure` with your access key), Docker and Python. On Windows run it from
 **Git Bash** with Docker Desktop running; the script handles CRLF output and Git Bash path rewriting.
 It first calls Bedrock with `apac.amazon.nova-lite-v1:0`, then `amazon.nova-lite-v1:0`, and stops before creating
-anything if neither answers (set `BEDROCK_MODEL_ID` to force one).
+anything if neither answers (set `BEDROCK_MODEL_ID` to force one). If your account only allows new roles with a
+permissions boundary (common in shared class accounts), set `PERMISSIONS_BOUNDARY` to that policy's ARN.
 
 ```bash
 export MODEL_REPO=<hf-user>/resume-ner-distilbert-onnx
