@@ -14,12 +14,15 @@ from dataclasses import dataclass, field
 from ..db import Job, RecruiterAction
 from ..llm import LLMError
 from ..privacy import scrub_pii
-from .tools import TOOL_SPECS, ToolContext, ToolError, run_tool
+from .tools import TOOL_SPECS, ToolContext, ToolError, ranked_pool, run_tool
 
 MAX_STEPS = 5
 
 SYSTEM_PROMPT = """You are a talent-acquisition assistant helping one recruiter screen candidates
 for one job: job_id={job_id}, title "{title}". Required skills: {skills}. Pool size: {pool}.
+Current shortlist, best first (baseline match score computed by Python):
+{ranking}
+"Top N" means the first N in this list.
 
 Rules:
 - Use the tools for every fact about candidates. Never invent candidates, skills or scores.
@@ -44,9 +47,17 @@ class AgentResult:
     output_tokens: int = 0
 
 
+SHORTLIST_IN_PROMPT = 10
+
+
 def system_prompt(job: Job) -> str:
+    ranked = ranked_pool(job)
+    ranking = "\n".join(f"{i}. C{c.id} ({score}%)" for i, (c, score) in enumerate(ranked[:SHORTLIST_IN_PROMPT], 1))
+    if len(ranked) > SHORTLIST_IN_PROMPT:
+        ranking += f"\n... and {len(ranked) - SHORTLIST_IN_PROMPT} more (use the tools)"
     return SYSTEM_PROMPT.format(job_id=job.id, title=job.title, skills=", ".join(job.required_skills) or "none",
-                                pool=len(job.candidates), max_steps=MAX_STEPS)
+                                pool=len(job.candidates), ranking=ranking or "(no candidates yet)",
+                                max_steps=MAX_STEPS)
 
 
 def _texts(message: dict) -> str:

@@ -49,6 +49,12 @@ def _pool(ctx: ToolContext) -> list[Candidate]:
     return list(ctx.job.candidates)
 
 
+def ranked_pool(job: Job) -> list[tuple[Candidate, int]]:
+    """The shortlist order the recruiter sees: baseline match score, then candidate ID."""
+    rows = [(c, match_skills(job.required_skills, entity_groups(c)["SKILL"]).score) for c in job.candidates]
+    return sorted(rows, key=lambda r: (-r[1], r[0].id))
+
+
 def _profile(c: Candidate, required: list[str]) -> dict:
     groups = entity_groups(c)
     m = match_skills(required, groups["SKILL"])
@@ -83,8 +89,9 @@ _job_id = {"type": "integer", "description": "The job being screened."}
 def compare_candidates(ctx: ToolContext, args: dict) -> dict:
     _check_job(ctx, args)
     required = ctx.job.required_skills
+    ids = args.get("candidate_ids") or [c.id for c, _ in ranked_pool(ctx.job)[:args.get("top_n", 3)]]
     found, not_found = [], []
-    for cid in dict.fromkeys(args["candidate_ids"]):
+    for cid in dict.fromkeys(ids):
         c = ctx.db.get(Candidate, cid)
         (found if c is not None and c.job_id == ctx.job.id else not_found).append(c if c else cid)
     rows = [_profile(c, required) for c in found]
@@ -265,9 +272,11 @@ def _obj(properties: dict, required: list[str], **extra) -> dict:
 
 TOOLS: list[Tool] = [
     Tool("compare_candidates",
-         "Side-by-side matrix of matched skills, gaps, experience, degrees and companies for chosen candidates against the job.",
+         "Side-by-side matrix of matched skills, gaps, experience, degrees and companies against the job. "
+         "Give candidate_ids, or top_n to compare the top of the current shortlist (default 3).",
          _obj({"candidate_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 10},
-               "job_id": _job_id}, ["candidate_ids", "job_id"]),
+               "top_n": {"type": "integer", "minimum": 1, "maximum": 10},
+               "job_id": _job_id}, ["job_id"]),
          compare_candidates),
     Tool("skill_gap_summary",
          "Counts how many candidates in the pool hold each required skill and lists the rare ones, so the recruiter sees where the pool is thin.",
