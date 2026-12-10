@@ -34,6 +34,14 @@ for candidate in python3 python py; do
 done
 [ -n "$PY" ] || { echo "Python not found"; exit 1; }
 
+# Refuse a DATABASE_URL that is a placeholder or a partial paste (prints only the host, never the password).
+if ! DB_HOST=$("$PY" -c "import os,urllib.parse as u; p=u.urlparse(os.environ['DATABASE_URL'].strip()); assert p.scheme.startswith('postgres') and p.hostname; print(p.hostname)" 2>/dev/null); then
+  echo "DATABASE_URL does not look like a Postgres connection string (postgresql://user:password@host/db)."
+  echo "Copy it again from Neon (Connect) and re-run: export DATABASE_URL='...'"
+  exit 1
+fi
+echo "database host: $DB_HOST"
+
 # The AWS CLI on Windows ends lines with CR LF; strip the CR from captured values.
 awsv() { aws "$@" | tr -d '\r'; }
 
