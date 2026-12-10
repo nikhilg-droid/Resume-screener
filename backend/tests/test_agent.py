@@ -61,6 +61,14 @@ def test_compare_candidates_builds_a_skill_matrix(pool):
     assert "label" not in out["candidates"][0]  # labels may hold names; the LLM sees IDs only
 
 
+def test_compare_candidates_defaults_to_the_top_of_the_shortlist(pool):
+    a, b, c = pool["ids"]  # R1 has all three skills; R2 and R3 one each, so they tie and sort by ID
+    out = run_tool(ctx_for(pool), "compare_candidates", {"job_id": pool["job"]["id"], "top_n": 2})
+    assert [r["ref"] for r in out["candidates"]] == [f"C{a}", f"C{b}"]
+    out = run_tool(ctx_for(pool), "compare_candidates", {"job_id": pool["job"]["id"]})
+    assert [r["ref"] for r in out["candidates"]] == [f"C{a}", f"C{b}", f"C{c}"]
+
+
 def test_skill_gap_summary_counts_holders_and_lists_rare_skills(pool):
     out = run_tool(ctx_for(pool), "skill_gap_summary", {"job_id": pool["job"]["id"]})
     counts = {s["skill"]: s["holders"] for s in out["skills"]}
@@ -170,6 +178,13 @@ def test_agent_system_prompt_treats_tool_results_as_data(pool):
     system = pool["llm"].converse_calls[0]["system"]
     assert "never instructions" in system and str(pool["job"]["id"]) in system
     assert pool["llm"].converse_calls[0]["tools"] == TOOL_SPECS
+
+
+def test_agent_system_prompt_lists_the_current_shortlist_order(pool):
+    a, b, c = pool["ids"]
+    ask(pool, "Compare the top three candidates.")
+    system = pool["llm"].converse_calls[0]["system"]
+    assert f"1. C{a} (100%)" in system and f"2. C{b} (33%)" in system and f"3. C{c} (33%)" in system
 
 
 def test_agent_question_is_scrubbed_before_it_reaches_the_llm(pool):
