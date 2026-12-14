@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
-import { ErrorBox } from '../components.jsx'
+import { COLD_START, ErrorBox, Waiting, displayLabel } from '../components.jsx'
 
 const EXAMPLES = [
   'Where is our candidate pool thin?',
@@ -21,23 +21,38 @@ function Linked({ text, labels }) {
   })
 }
 
+// "candidate_ids: C3, C6 · top_n: 3" from a tool's arguments.
+function argSummary(input) {
+  const parts = Object.entries(input || {}).map(([k, v]) => {
+    const val = Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)
+    return `${k.replace(/_/g, ' ')}: ${val}`
+  })
+  const text = parts.join(' · ')
+  return text.length > 140 ? text.slice(0, 137) + '…' : text
+}
+
 function Trace({ run }) {
-  if (!run.trace.length) return <p className="muted small">No tools were needed.</p>
+  if (!run.trace.length) return <p className="muted small answer-meta">Answered without calling any tools.</p>
   return (
     <details className="trace">
       <summary>
-        Tool trace · {run.trace.length} call{run.trace.length === 1 ? '' : 's'} in {run.steps} step{run.steps === 1 ? '' : 's'}
+        How the agent worked it out: {run.trace.length} tool call{run.trace.length === 1 ? '' : 's'} in {run.steps} step{run.steps === 1 ? '' : 's'}
       </summary>
-      <ol>
+      <ol className="steps">
         {run.trace.map((t, i) => (
-          <li key={i}>
-            <code>{t.tool}</code> <span className="muted small">step {t.step}{t.ms != null && ` · ${t.ms} ms`}</span>
-            {t.error && <div className="error small">{t.error}</div>}
-            <details>
-              <summary className="small">input / output</summary>
-              <pre className="json">{JSON.stringify(t.input, null, 2)}</pre>
-              {t.output && <pre className="json">{JSON.stringify(t.output, null, 2)}</pre>}
-            </details>
+          <li key={i} className="step">
+            <span className="step-n">{i + 1}</span>
+            <div>
+              <span className="step-tool">{t.tool.replace(/_/g, ' ')}</span>
+              {t.ms != null && <span className="muted small"> · {t.ms} ms</span>}
+              {argSummary(t.input) && <div className="step-args">{argSummary(t.input)}</div>}
+              {t.error && <div className="error small">{t.error}</div>}
+              <details>
+                <summary className="small">raw input / output</summary>
+                <pre className="json">{JSON.stringify(t.input, null, 2)}</pre>
+                {t.output && <pre className="json">{JSON.stringify(t.output, null, 2)}</pre>}
+              </details>
+            </div>
           </li>
         ))}
       </ol>
@@ -52,7 +67,7 @@ export default function AgentPanel({ jobId, rows, onChange, config }) {
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const labels = Object.fromEntries((rows || []).map((r) => [r.id, r.label]))
+  const labels = Object.fromEntries((rows || []).map((r) => [r.id, displayLabel(r.label)]))
 
   useEffect(() => {
     api.agentHistory(jobId).then((r) => setRuns(r.reverse())).catch(() => {})
@@ -76,11 +91,15 @@ export default function AgentPanel({ jobId, rows, onChange, config }) {
 
   return (
     <section className="card">
-      <h2>Ask the agent</h2>
+      <div className="agent-head">
+        <h2>Ask the agent</h2>
+        <span className="pill" title={`${PROVIDERS[config?.llm_provider] || 'LLM'}${config?.llm_model ? ` · ${config.llm_model}` : ''} · at most ${config?.max_agent_steps ?? 5} steps`}>
+          {PROVIDERS[config?.llm_provider] || 'AI assistant'}
+        </span>
+      </div>
       <p className="muted small">
-        The agent plans tool calls on {PROVIDERS[config?.llm_provider] || 'the LLM'}{config?.llm_model ? ` (${config.llm_model})` : ''},
-        at most {config?.max_agent_steps ?? 5} steps; Python runs every filter, score and
-        GitHub check. It sees candidate IDs only, never names or contact details.
+        Ask about this job&rsquo;s candidates in plain English. The assistant uses tools to compare, rerank and check
+        candidates; the scores come from our code, not the AI. It sees candidate IDs only, never names or contact details.
       </p>
       <div className="chat">
         {runs.map((r) => (
@@ -88,7 +107,7 @@ export default function AgentPanel({ jobId, rows, onChange, config }) {
             <div className="q">{r.question}</div>
             <div className="a">
               <Linked text={r.answer} labels={labels} />
-              <p className="muted small">
+              <p className="muted small answer-meta">
                 {r.model} · {r.usage.input_tokens + r.usage.output_tokens} tokens
                 {r.cached && ' · served from cache'}
                 {r.stopped_reason === 'step_limit' && ' · stopped at the step limit'}
@@ -99,14 +118,18 @@ export default function AgentPanel({ jobId, rows, onChange, config }) {
           </div>
         ))}
       </div>
+      {busy && <Waiting>Thinking… {COLD_START}</Waiting>}
       <form className="form" onSubmit={(e) => { e.preventDefault(); ask(question) }}>
         <textarea rows={2} value={question} maxLength={2000} placeholder="Ask about this job's candidates…"
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(question) } }} />
         <div className="row">
           <button type="submit" disabled={busy || !question.trim()}>{busy ? 'Thinking…' : 'Ask'}</button>
+          <span className="muted small">Enter to send · Shift+Enter for a new line</span>
+        </div>
+        <div className="examples">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" className="secondary small" disabled={busy} onClick={() => ask(q)}>{q}</button>
+            <button key={q} type="button" className="example" disabled={busy} onClick={() => ask(q)}>{q}</button>
           ))}
         </div>
       </form>
@@ -140,7 +163,7 @@ export function DraftActions({ jobId, version, onChange }) {
   if (!actions.length) return null
 
   return (
-    <section className="card">
+    <section className="card feature">
       <h2>Drafted outreach <span className="muted">({drafts.length} to review)</span></h2>
       <p className="muted small">Drafts are never sent automatically. Confirming marks the candidate invited or rejected; copy the text into your email client.</p>
       {drafts.map((a) => (
@@ -152,7 +175,7 @@ export function DraftActions({ jobId, version, onChange }) {
           <ul className="list">
             {done.map((a) => (
               <li key={a.id} className="small">
-                <Link to={`/candidates/${a.candidate_id}`}>{a.ref}</Link> {a.candidate_label} · {a.action_type.replace('_', ' ')} · <strong>{a.status}</strong>
+                <Link to={`/candidates/${a.candidate_id}`}>{a.ref}</Link> {displayLabel(a.candidate_label)} · {a.action_type.replace('_', ' ')} · <strong>{a.status}</strong>
               </li>
             ))}
           </ul>
@@ -169,9 +192,11 @@ function Draft({ action, onAct }) {
   const dirty = subject !== action.subject || body !== action.body
   return (
     <div className="draft">
-      <div className="row space">
+      <div className="draft-title">
+        <span className="tag-draft">DRAFT</span>
         <strong>
-          <Link to={`/candidates/${action.candidate_id}`}>{action.ref}</Link> {action.candidate_label} · {action.action_type === 'interview_invite' ? 'Interview invite' : 'Rejection'}
+          {action.action_type === 'interview_invite' ? 'Interview invite' : 'Rejection'} for{' '}
+          <Link to={`/candidates/${action.candidate_id}`}>{action.ref}</Link> {displayLabel(action.candidate_label)}
         </strong>
       </div>
       <div className="form">

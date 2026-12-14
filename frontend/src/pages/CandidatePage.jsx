@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
-import { Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar, StatusBadge } from '../components.jsx'
+import { COLD_START, Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar, StatusBadge, Waiting, displayLabel } from '../components.jsx'
 
 export default function CandidatePage() {
   const { candidateId } = useParams()
@@ -14,7 +14,7 @@ export default function CandidatePage() {
   }, [candidateId])
 
   if (error && !c) return <ErrorBox error={error} />
-  if (!c) return <p className="muted">Loading…</p>
+  if (!c) return <Waiting>Loading the candidate… {COLD_START}</Waiting>
 
   async function toggleShortlist() {
     try {
@@ -25,16 +25,16 @@ export default function CandidatePage() {
   }
 
   async function remove() {
-    if (!confirm(`Delete ${c.label}?`)) return
+    if (!confirm(`Delete ${displayLabel(c.label)}?`)) return
     await api.deleteCandidate(c.id)
     navigate(`/jobs/${c.job_id}`)
   }
 
   return (
     <>
-      <p><Link to={`/jobs/${c.job_id}`}>← Shortlist</Link></p>
+      <Link to={`/jobs/${c.job_id}`} className="back">← Shortlist</Link>
       <div className="row space">
-        <h1>{c.label} <span className="muted">{c.ref}</span> <StatusBadge status={c.status} /></h1>
+        <h1>{displayLabel(c.label)} <span className="muted">{c.ref}</span> <StatusBadge status={c.status} /></h1>
         <div className="row">
           {['new', 'shortlisted'].includes(c.status) && (
             <button className="secondary" onClick={toggleShortlist}>
@@ -93,7 +93,7 @@ function FitReport({ candidate }) {
       <div className="row space">
         <h2>Fit report</h2>
         <button onClick={generate} disabled={busy}>
-          {busy ? 'Asking the LLM…' : report ? 'Refresh' : 'Generate fit report'}
+          {busy ? 'Writing the report…' : report ? 'Refresh' : 'Generate fit report'}
         </button>
       </div>
       <ErrorBox error={error} />

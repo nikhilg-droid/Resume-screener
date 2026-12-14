@@ -6,17 +6,34 @@ export const LABEL_NAMES = {
   YEARS_EXP: 'Experience',
 }
 
+// "01_strong_match" (a PDF file name) reads as "Strong match". Typed labels are left alone.
+export function displayLabel(label) {
+  if (!label || !/[_-]/.test(label) || /\s/.test(label)) return label
+  const words = label.replace(/^\d+[_-]+/, '').replace(/[_-]+/g, ' ').trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : label
+}
+
+export function Waiting({ children }) {
+  return (
+    <p className="muted hint"><span className="spinner" aria-hidden="true" />{children}</p>
+  )
+}
+
+export const COLD_START = 'The first request after a break can take up to 20 seconds while the server wakes up.'
+
 export function ErrorBox({ error }) {
   if (!error) return null
   return <div className="error" role="alert">{String(error.message || error)}</div>
 }
 
+export const scoreTone = (score) => (score >= 70 ? 'good' : score >= 40 ? 'mid' : 'low')
+
 export function ScoreBar({ score }) {
-  const tone = score >= 70 ? 'good' : score >= 40 ? 'mid' : 'low'
+  const tone = scoreTone(score)
   return (
     <div className="score" title={`${score}% of required skills found`}>
       <div className="score-track"><div className={`score-fill ${tone}`} style={{ width: `${score}%` }} /></div>
-      <span className="score-num">{score}%</span>
+      <span className={`score-num ${tone}`}>{score}%</span>
     </div>
   )
 }

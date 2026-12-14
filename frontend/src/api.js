@@ -69,10 +69,11 @@ export const api = {
   // processes the keys a few at a time. Without S3: one multipart request per file.
   async uploadBatch(jobId, files, { s3, onProgress }) {
     const result = { created: 0, errors: [] }
-    const report = (msg) => onProgress?.(msg)
+    // onProgress(message, done, total) drives the progress bar.
+    const report = (msg, done, total) => onProgress?.(msg, done, total)
     if (!s3) {
       for (const [i, f] of files.entries()) {
-        report(`Reading ${i + 1} of ${files.length}: ${f.name}`)
+        report(`Reading ${i + 1} of ${files.length}: ${f.name}`, i, files.length)
         try {
           await this.uploadPdf(jobId, f)
           result.created++
@@ -92,7 +93,8 @@ export const api = {
     const ok = await pool(signed, 4, async (u, i) => {
       try {
         await putToS3(u, files[i])
-        report(`Uploaded ${++sent} of ${files.length} to S3`)
+        sent++
+        report(`Uploaded ${sent} of ${files.length} to S3`, sent, files.length * 2)
         return u
       } catch (err) {
         result.errors.push({ filename: u.filename, error: err.message })
@@ -101,7 +103,7 @@ export const api = {
     })
     const ready = ok.filter(Boolean)
     for (let i = 0; i < ready.length; i += 5) {
-      report(`Extracting entities: ${Math.min(i + 5, ready.length)} of ${ready.length}`)
+      report(`Extracting entities: ${Math.min(i + 5, ready.length)} of ${ready.length}`, files.length + i, files.length * 2)
       const batch = ready.slice(i, i + 5).map((u) => ({ key: u.key, filename: u.filename }))
       try {
         const out = await request(`/jobs/${jobId}/candidates/s3`, json('POST', { files: batch }))
