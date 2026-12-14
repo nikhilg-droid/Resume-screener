@@ -236,3 +236,48 @@ def test_drafts_need_recruiter_confirmation(pool):
     assert confirmed["status"] == "confirmed"
     assert client.get(f"/api/candidates/{a}").json()["status"] == "rejected"
     assert client.post(f"/api/actions/{action_id}/confirm").status_code == 409
+
+
+# ---------- answer hygiene and better tool use ----------
+
+def test_agent_strips_thinking_tags_from_the_answer(pool):
+    pool["llm"].replies = [converse_reply({"text": "<thinking>The pool is small.</thinking>\n\nC1 is the best fit."})]
+    assert ask(pool, "Who is best?")["answer"] == "C1 is the best fit."
+
+
+def test_agent_retries_when_the_model_writes_a_tool_call_as_text(pool):
+    pool["llm"].replies = [
+        converse_reply({"text": "<thinking>none match</thinking>\n<draft_recruiter_action> [draft_recruiter_action("
+                                "candidate_id=None, action_type=\"rejection\")] </draft_recruiter_action>"}),
+        converse_reply({"text": "Nobody has both skills."}),
+    ]
+    out = ask(pool, "Who has Python and React?")
+    assert out["answer"] == "Nobody has both skills."
+    assert len(pool["llm"].converse_calls) == 2
+    nudge = pool["llm"].converse_calls[1]["messages"][-1]["content"][0]["text"]
+    assert "tool" in nudge.lower() and "plain" in nudge.lower()
+
+
+def test_agent_never_shows_a_text_tool_call_even_on_the_last_step(pool):
+    pool["llm"].replies = [converse_reply({"text": "<search_candidate_pool>search_candidate_pool(skills=['x'])</search_candidate_pool>"})]
+    out = ask(pool, "Who has x?")
+    assert "search_candidate_pool" not in out["answer"] and "<" not in out["answer"]
+    assert out["answer"]
+
+
+def test_search_candidate_pool_lists_the_closest_when_nobody_matches(pool):
+    a, b, c = pool["ids"]
+    out = run_tool(ctx_for(pool), "search_candidate_pool", {"skills": ["Python", "React"], "min_exp": 1})
+    assert out["count"] == 0
+    closest = {r["ref"]: r for r in out["closest"]}
+    assert set(closest) == {f"C{a}", f"C{b}", f"C{c}"}
+    assert closest[f"C{c}"]["lacks"] == ["Python"]
+    assert closest[f"C{a}"]["lacks"] == ["React"]
+
+
+def test_agent_system_prompt_guides_tool_choice(pool):
+    ask(pool, "hi")
+    system = pool["llm"].converse_calls[0]["system"]
+    assert "search_candidate_pool" in system
+    assert "only when the recruiter asks" in system.lower()
+    assert "never write tool calls" in system.lower()
