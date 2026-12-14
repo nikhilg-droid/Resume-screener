@@ -50,7 +50,7 @@ export default function CandidatePage() {
         <section className="card">
           <h2>Match</h2>
           <ScoreBar score={c.match.score} />
-          <p><strong>Has:</strong> <Chips items={c.match.matched} kind="ok" /></p>
+          <p><strong>Has:</strong> <Chips items={c.match.matched} kind="ok" fromText={c.skills_from_text} /></p>
           <p><strong>Missing:</strong> <Chips items={c.match.missing} kind="miss" /></p>
           {c.github_url && <p><strong>GitHub:</strong> <a href={c.github_url} target="_blank" rel="noreferrer">{c.github_url}</a> <span className="muted small">(the agent can verify it)</span></p>}
           <h2>Pulled from the resume</h2>

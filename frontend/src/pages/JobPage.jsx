@@ -62,7 +62,7 @@ export default function JobPage() {
                       {c.has_fit_report && <span className="badge">report</span>}
                     </td>
                     <td><ScoreBar score={c.match.score} /></td>
-                    <td><Chips items={c.match.matched} kind="ok" /></td>
+                    <td><Chips items={c.match.matched} kind="ok" fromText={c.skills_from_text} /></td>
                     <td><Chips items={c.match.missing} kind="miss" /></td>
                     <td>{c.years_experience != null ? `${c.years_experience} y` : '—'}</td>
                     <td>{c.entity_groups.DEGREE?.join(', ') || '—'}</td>
@@ -71,6 +71,9 @@ export default function JobPage() {
                 ))}
               </tbody>
             </table>
+            {rows.some((c) => c.skills_from_text?.length) && (
+              <p className="muted small">* Found by keyword in the resume text after the NER model missed it.</p>
+            )}
           </div>
         )}
       </section>

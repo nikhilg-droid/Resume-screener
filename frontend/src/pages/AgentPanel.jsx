@@ -31,6 +31,24 @@ function argSummary(input) {
   return text.length > 140 ? text.slice(0, 137) + '…' : text
 }
 
+// What a tool returned, in words: "returned C6, C3" or "no matches; closest C3 (lacks Python)".
+function outputSummary(out) {
+  if (!out || typeof out !== 'object') return ''
+  const refs = (list) => (list || []).map((r) => r.ref).filter(Boolean)
+  if (Array.isArray(out.closest) && out.count === 0) {
+    return 'no exact matches; closest ' + out.closest.map((r) =>
+      `${r.ref}${r.lacks?.length ? ` (lacks ${r.lacks.join(', ')})` : ''}${r.below_min_exp ? ' (too little experience)' : ''}`).join(', ')
+  }
+  for (const key of ['candidates', 'ranking']) {
+    if (Array.isArray(out[key])) return refs(out[key]).length ? `returned ${refs(out[key]).join(', ')}` : 'returned no candidates'
+  }
+  if (Array.isArray(out.missing_everywhere) && out.missing_everywhere.length) return `nobody has ${out.missing_everywhere.join(', ')}`
+  if (out.rare_skills?.length) return `rare: ${out.rare_skills.join(', ')}`
+  if (out.status === 'draft') return 'drafted; waiting for your confirmation'
+  if (out.canonical) return `→ ${out.canonical}`
+  return ''
+}
+
 function Trace({ run }) {
   if (!run.trace.length) return <p className="muted small answer-meta">Answered without calling any tools.</p>
   return (
@@ -46,6 +64,7 @@ function Trace({ run }) {
               <span className="step-tool">{t.tool.replace(/_/g, ' ')}</span>
               {t.ms != null && <span className="muted small"> · {t.ms} ms</span>}
               {argSummary(t.input) && <div className="step-args">{argSummary(t.input)}</div>}
+              {outputSummary(t.output) && <div className="step-out">{outputSummary(t.output)}</div>}
               {t.error && <div className="error small">{t.error}</div>}
               <details>
                 <summary className="small">raw input / output</summary>

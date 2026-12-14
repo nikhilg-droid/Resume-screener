@@ -38,11 +38,14 @@ export function ScoreBar({ score }) {
   )
 }
 
-export function Chips({ items, kind = '' }) {
+// `fromText` lists skills found by keyword in the resume after the model missed them; they get a marker.
+export function Chips({ items, kind = '', fromText = [] }) {
   if (!items?.length) return <span className="muted">—</span>
   return (
     <span className="chips">
-      {items.map((s) => <span key={s} className={`chip ${kind}`}>{s}</span>)}
+      {items.map((s) => fromText.includes(s)
+        ? <span key={s} className={`chip ${kind} keyword`} title="Found by keyword in the resume (the model missed it)">{s}*</span>
+        : <span key={s} className={`chip ${kind}`}>{s}</span>)}
     </span>
   )
 }

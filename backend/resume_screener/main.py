@@ -23,7 +23,7 @@ from .matching import match_skills, normalize_skill
 from .ner import WordTagger, extract_entities
 from .pdf import PdfError, pdf_to_text
 from .privacy import candidate_ref, scrub_pii
-from .profiles import entity_groups, years_experience
+from .profiles import entity_groups, skills_from_text, years_experience
 from .storage import MAX_S3_PDF_BYTES, StorageError, upload_key, valid_upload_key
 
 app = FastAPI(title="Resume Screener API")
@@ -153,6 +153,7 @@ def candidate_summary(c: Candidate) -> dict:
         "years_experience": years_experience(groups),
         "match": {"score": m.score, "matched": m.matched, "missing": m.missing},
         "has_fit_report": bool(c.fit_reports),
+        "skills_from_text": skills_from_text(c),  # found by the dictionary backstop, not the model
     }
 
 

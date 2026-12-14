@@ -20,7 +20,7 @@ from ..db import Candidate, Entity, Job, RecruiterAction
 from ..github import GitHubError, parse_github_url, verify_claims
 from ..matching import is_known_variant, match_skills, normalize_skill, weighted_match
 from ..privacy import candidate_ref
-from ..profiles import entity_groups, years_experience
+from ..profiles import entity_groups, has_skill, skill_in_text, years_experience
 
 RARE_SHARE = 0.25
 MAX_RESULTS = 20
@@ -132,6 +132,8 @@ def rerank(ctx: ToolContext, args: dict) -> dict:
     rows = []
     for c in _pool(ctx):
         skills = entity_groups(c)["SKILL"]
+        # Recruiter skills outside the job's list still count when the resume states them (dictionary backstop).
+        skills = skills + [s for s in must + nice if skill_in_text(s, c.resume_text or "")]
         w = weighted_match(must, nice, skills)
         rows.append({
             "candidate_id": c.id, "ref": candidate_ref(c.id), "weighted_score": w.score,
@@ -167,21 +169,29 @@ def search_candidate_pool(ctx: ToolContext, args: dict) -> dict:
                 Entity.candidate_id == Candidate.id, Entity.label == label,
                 Entity.text.ilike(f"%{args[key].strip()}%"),
             ))
-    wanted = [normalize_skill(s) for s in args.get("skills", [])]
+    wanted = list(dict.fromkeys(args.get("skills", [])))
     min_exp = args.get("min_exp")
-    rows = []
+    rows, near = [], []
     for c in ctx.db.scalars(q.order_by(Candidate.id)):
         p = _profile(c, ctx.job.required_skills)
-        have = {normalize_skill(s) for s in p["skills"]}
-        if any(w not in have for w in wanted):
-            continue
-        if min_exp is not None and (p["years_experience"] is None or p["years_experience"] < min_exp):
-            continue
-        rows.append({k: p[k] for k in ("candidate_id", "ref", "status", "match_score", "years_experience",
-                                       "degrees", "companies", "skills")})
+        groups = {"SKILL": p["skills"]}
+        lacks = [w for w in wanted if not has_skill(c, w, groups)]
+        short_exp = min_exp is not None and (p["years_experience"] is None or p["years_experience"] < min_exp)
+        if not lacks and not short_exp:
+            rows.append({k: p[k] for k in ("candidate_id", "ref", "status", "match_score", "years_experience",
+                                           "degrees", "companies", "skills")})
+        else:
+            near.append({"candidate_id": c.id, "ref": p["ref"], "match_score": p["match_score"],
+                         "years_experience": p["years_experience"], "lacks": lacks,
+                         "below_min_exp": short_exp})
     rows.sort(key=lambda r: (-r["match_score"], r["candidate_id"]))
-    return {"job_id": ctx.job.id, "filters": {k: v for k, v in args.items() if k != "job_id"},
-            "count": len(rows), "candidates": rows[:args.get("limit", MAX_RESULTS)]}
+    out = {"job_id": ctx.job.id, "filters": {k: v for k, v in args.items() if k != "job_id"},
+           "count": len(rows), "candidates": rows[:args.get("limit", MAX_RESULTS)]}
+    if not rows:
+        # Nobody matches: say who comes closest and what each one lacks, so the answer is still useful.
+        near.sort(key=lambda r: (len(r["lacks"]) + r["below_min_exp"], -r["match_score"], r["candidate_id"]))
+        out["closest"] = near[:3]
+    return out
 
 
 def verify_github_profile(ctx: ToolContext, args: dict) -> dict:

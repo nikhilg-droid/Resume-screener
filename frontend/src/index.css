@@ -253,6 +253,8 @@ tbody tr:hover { background: var(--card-2); }
 }
 .step-tool { font-weight: 600; }
 .step-args { color: var(--muted); }
+.step-out { color: var(--ok-text); }
+.chip.keyword { border-style: dashed; border-color: var(--ok-text); }
 .trace { font-size: 0.9rem; white-space: normal; margin-top: 0.6rem; }
 .trace summary { cursor: pointer; color: var(--muted); }
 .json { font-size: 0.78rem; background: var(--bg); padding: 0.5rem; border-radius: 6px; overflow-x: auto; max-height: 260px; }
