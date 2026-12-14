@@ -2,32 +2,9 @@
 all read them. Everything here is computed from stored entities and the resume text, never by an LLM."""
 from __future__ import annotations
 
-import re
-
 from .db import Candidate
-from .matching import ALIASES, normalize_skill, parse_years
+from .matching import normalize_skill, parse_years, skill_in_text  # noqa: F401 (skill_in_text re-exported)
 from .text import LABELS
-
-_SEP = r"[\s.\-]?"
-
-
-def _pattern(form: str) -> str:
-    """'power bi' also matches 'PowerBI' and 'Power-BI'; 'node.js' also matches 'NodeJS'."""
-    return _SEP.join(re.escape(part) for part in re.split(r"[\s.\-]+", form.strip()) if part)
-
-
-def skill_in_text(skill: str, text: str) -> bool:
-    """True when the skill, or a known spelling of it, appears as a whole word in the text.
-    Skills of one or two letters (R, Go, C#) must match the case as written, so "go" the verb does not count."""
-    canonical = normalize_skill(skill)
-    if not canonical or not text:
-        return False
-    boundary = r"(?<![\w+#]){}(?![\w+#])"
-    if len(re.sub(r"[\W_]", "", canonical)) <= 2:
-        return re.search(boundary.format(re.escape(skill.strip())), text) is not None
-    forms = {canonical, skill.strip().lower()} | {k for k, v in ALIASES.items() if v == canonical}
-    return any(re.search(boundary.format(_pattern(f)), text, re.IGNORECASE) for f in forms if f)
-
 
 def skills_from_text(candidate: Candidate) -> list[str]:
     """Required skills the NER model missed but the resume states in plain words (the dictionary backstop)."""

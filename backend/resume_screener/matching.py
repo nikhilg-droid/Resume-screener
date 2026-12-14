@@ -131,3 +131,50 @@ def weighted_match(must_have: list[str], nice_to_have: list[str], candidate_skil
     got = MUST_WEIGHT * len(must.matched) + NICE_WEIGHT * len(nice.matched)
     score = round(100 * got / total) if total else 0
     return WeightedMatch(score, must.matched, must.missing, nice.matched, nice.missing)
+
+
+_SEP = r"[\s.\-]?"
+
+
+def _pattern(form: str) -> str:
+    """'power bi' also matches 'PowerBI' and 'Power-BI'; 'node.js' also matches 'NodeJS'."""
+    return _SEP.join(re.escape(part) for part in re.split(r"[\s.\-]+", form.strip()) if part)
+
+
+def skill_in_text(skill: str, text: str) -> bool:
+    """True when the skill, or a known spelling of it, appears as a whole word in the text.
+    Skills of one or two letters (R, Go, C#) must match the case as written, so "go" the verb does not count."""
+    canonical = normalize_skill(skill)
+    if not canonical or not text:
+        return False
+    boundary = r"(?<![\w+#]){}(?![\w+#])"
+    if len(re.sub(r"[\W_]", "", canonical)) <= 2:
+        return re.search(boundary.format(re.escape(skill.strip())), text) is not None
+    forms = {canonical, skill.strip().lower()} | {k for k, v in ALIASES.items() if v == canonical}
+    return any(re.search(boundary.format(_pattern(f)), text, re.IGNORECASE) for f in forms if f)
+
+
+# Skills common enough in job descriptions that a plain whole-word match is trustworthy. Used only to
+# fill gaps in the NER output for a job's required skills.
+WELL_KNOWN_SKILLS = (
+    "SQL", "Python", "R", "Excel", "Power BI", "Tableau", "Looker", "Pandas", "NumPy", "Spark", "PySpark",
+    "Snowflake", "Airflow", "AWS", "Azure", "Google Cloud", "Docker", "Kubernetes", "Git", "Linux", "Java",
+    "JavaScript", "TypeScript", "React", "Node.js", "MongoDB", "PostgreSQL", "MySQL", "TensorFlow", "PyTorch",
+    "scikit-learn", "SAS", "SPSS", "Machine Learning", "Deep Learning", "Statistics",
+)
+
+
+def job_skills(title: str, description: str, ner_skills: list[str]) -> list[str]:
+    """A job's required skills: the model's SKILL entities, without words from the job title
+    ("Analyst" in "Data Analyst" is a role, not a skill), plus well-known skills it missed."""
+    title_words = {normalize_skill(w) for w in re.findall(r"[\w.+#-]+", title)}
+    out: list[str] = []
+    seen: set[str] = set()
+    for skill in list(ner_skills) + [s for s in WELL_KNOWN_SKILLS if skill_in_text(s, description)]:
+        skill = skill.strip()
+        key = normalize_skill(skill)
+        if key and key not in seen and key not in title_words:
+            seen.add(key)
+            out.append(skill)
+    return out
+

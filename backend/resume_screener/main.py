@@ -19,7 +19,7 @@ from .config import get_settings, llm_model_name
 from .db import AgentRun, Candidate, Entity, FitReport, Job, RecruiterAction
 from .github import find_github_url
 from .llm import LLMError, build_fit_messages, fit_input_hash, parse_fit_report
-from .matching import match_skills, normalize_skill
+from .matching import job_skills, match_skills, normalize_skill
 from .ner import WordTagger, extract_entities
 from .pdf import PdfError, pdf_to_text
 from .privacy import candidate_ref, scrub_pii
@@ -237,7 +237,8 @@ def create_job(body: JobIn, db: Session = Depends(deps.get_db),
         skills = dedupe_skills(body.required_skills)
     else:
         spans = extract_entities(body.description, tagger)
-        skills = dedupe_skills([s.text_in(body.description) for s in spans if s.label == "SKILL"])
+        skills = job_skills(body.title, body.description,
+                            [s.text_in(body.description) for s in spans if s.label == "SKILL"])
     job = Job(title=body.title, description=body.description, required_skills=skills)
     db.add(job)
     db.commit()

@@ -99,6 +99,7 @@ def _texts(message: dict) -> str:
 
 def run_agent(llm, ctx: ToolContext, question: str) -> AgentResult:
     system = system_prompt(ctx.job)
+    ctx.question, ctx.drafts = question, 0
     messages: list[dict] = [{"role": "user", "content": [{"text": scrub_pii(question)}]}]
     result = AgentResult(answer="", steps=0, stopped_reason="answered")
 

@@ -9,6 +9,8 @@ Guardrails:
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -35,6 +37,14 @@ class ToolContext:
     db: Session
     job: Job
     github: Any  # GitHubClient or a test fake
+    question: str = ""  # the recruiter's question; drafting is allowed only when it asks for outreach
+    drafts: int = 0  # drafts made while answering this question
+
+
+MAX_DRAFTS_PER_QUESTION = 3
+_OUTREACH_WORDS = re.compile(
+    r"\b(invite|invites|invitation|interview|reject|rejects|rejection|rejections|draft|drafts|email|emails|"
+    r"mail|outreach|schedule|reach out|contact|offer)\b", re.I)
 
 
 # ---------- shared helpers ----------
@@ -229,6 +239,13 @@ def _gap_questions(c: Candidate, missing: list[str]) -> list[str]:
 
 
 def draft_recruiter_action(ctx: ToolContext, args: dict) -> dict:
+    # Enforced here, not left to the prompt: a question never produces emails the recruiter did not ask for.
+    if ctx.question and not _OUTREACH_WORDS.search(ctx.question):
+        raise ToolError("drafts are allowed only when the recruiter asks for an invite or a rejection; "
+                        "answer the question instead")
+    if ctx.drafts >= MAX_DRAFTS_PER_QUESTION:
+        raise ToolError(f"at most {MAX_DRAFTS_PER_QUESTION} drafts per question; tell the recruiter to ask again for more")
+    ctx.drafts += 1
     c = _candidate_in_job(ctx, args["candidate_id"])
     kind, slots = args["action_type"], args.get("slots", [])
     title = ctx.job.title
