@@ -281,3 +281,24 @@ def test_agent_system_prompt_guides_tool_choice(pool):
     assert "search_candidate_pool" in system
     assert "only when the recruiter asks" in system.lower()
     assert "never write tool calls" in system.lower()
+
+
+def test_agent_cannot_draft_when_the_recruiter_only_asked_a_question(pool):
+    a = pool["ids"][0]
+    pool["llm"].replies = [
+        converse_reply(tool_use("draft_recruiter_action", {"candidate_id": a, "action_type": "rejection"})),
+        converse_reply({"text": "Nobody matches."}),
+    ]
+    out = ask(pool, "Who has Python and React?")
+    assert "only when the recruiter asks" in out["trace"][0]["error"]
+    assert pool["client"].get(f"/api/jobs/{pool['job']['id']}/actions").json() == []
+
+
+def test_agent_drafts_at_most_three_actions_per_question(pool):
+    pool["llm"].replies = [
+        converse_reply(*[tool_use("draft_recruiter_action", {"candidate_id": cid, "action_type": "rejection"}, f"t{i}")
+                         for i, cid in enumerate(pool["ids"] * 2)]),
+        converse_reply({"text": "Drafted."}),
+    ]
+    ask(pool, "Draft rejections for everyone")
+    assert len(pool["client"].get(f"/api/jobs/{pool['job']['id']}/actions").json()) == 3
