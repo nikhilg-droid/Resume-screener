@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
-import { Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar } from '../components.jsx'
+import { COLD_START, Chips, ErrorBox, HighlightedResume, LABEL_NAMES, ScoreBar, StatusBadge, Waiting, displayLabel } from '../components.jsx'
 
 export default function CandidatePage() {
   const { candidateId } = useParams()
@@ -14,28 +14,45 @@ export default function CandidatePage() {
   }, [candidateId])
 
   if (error && !c) return <ErrorBox error={error} />
-  if (!c) return <p className="muted">Loading…</p>
+  if (!c) return <Waiting>Loading the candidate… {COLD_START}</Waiting>
+
+  async function toggleShortlist() {
+    try {
+      setC(await api.setCandidateStatus(c.id, c.status === 'shortlisted' ? 'new' : 'shortlisted'))
+    } catch (err) {
+      setError(err)
+    }
+  }
 
   async function remove() {
-    if (!confirm(`Delete ${c.label}?`)) return
+    if (!confirm(`Delete ${displayLabel(c.label)}?`)) return
     await api.deleteCandidate(c.id)
     navigate(`/jobs/${c.job_id}`)
   }
 
   return (
     <>
-      <p><Link to={`/jobs/${c.job_id}`}>← Shortlist</Link></p>
+      <Link to={`/jobs/${c.job_id}`} className="back">← Shortlist</Link>
       <div className="row space">
-        <h1>{c.label}</h1>
-        <button className="danger" onClick={remove}>Delete</button>
+        <h1>{displayLabel(c.label)} <span className="muted">{c.ref}</span> <StatusBadge status={c.status} /></h1>
+        <div className="row">
+          {['new', 'shortlisted'].includes(c.status) && (
+            <button className="secondary" onClick={toggleShortlist}>
+              {c.status === 'shortlisted' ? 'Remove from shortlist' : 'Shortlist'}
+            </button>
+          )}
+          <button className="danger" onClick={remove}>Delete</button>
+        </div>
       </div>
+      <ErrorBox error={error} />
 
       <div className="grid-2">
         <section className="card">
           <h2>Match</h2>
           <ScoreBar score={c.match.score} />
-          <p><strong>Has:</strong> <Chips items={c.match.matched} kind="ok" /></p>
+          <p><strong>Has:</strong> <Chips items={c.match.matched} kind="ok" fromText={c.skills_from_text} /></p>
           <p><strong>Missing:</strong> <Chips items={c.match.missing} kind="miss" /></p>
+          {c.github_url && <p><strong>GitHub:</strong> <a href={c.github_url} target="_blank" rel="noreferrer">{c.github_url}</a> <span className="muted small">(the agent can verify it)</span></p>}
           <h2>Pulled from the resume</h2>
           <dl className="facts">
             {Object.entries(LABEL_NAMES).map(([k, name]) => (
@@ -76,7 +93,7 @@ function FitReport({ candidate }) {
       <div className="row space">
         <h2>Fit report</h2>
         <button onClick={generate} disabled={busy}>
-          {busy ? 'Asking the LLM…' : report ? 'Refresh' : 'Generate fit report'}
+          {busy ? 'Writing the report…' : report ? 'Refresh' : 'Generate fit report'}
         </button>
       </div>
       <ErrorBox error={error} />

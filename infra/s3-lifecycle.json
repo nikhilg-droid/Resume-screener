@@ -1,0 +1,10 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-uploaded-resumes",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "uploads/" },
+      "Expiration": { "Days": 30 }
+    }
+  ]
+}

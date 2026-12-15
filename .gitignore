@@ -13,3 +13,4 @@ models/
 data/raw/
 *.zip
 local.db
+.deploy-tmp/

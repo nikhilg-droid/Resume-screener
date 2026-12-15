@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import { Chips, ErrorBox } from '../components.jsx'
+import { COLD_START, Chips, ErrorBox, Waiting } from '../components.jsx'
 import { SAMPLE_JOB } from '../samples.js'
 
 export default function JobsPage() {
@@ -62,7 +62,7 @@ export default function JobsPage() {
 
       <section className="card">
         <h2>Jobs</h2>
-        {jobs === null && !error && <p className="muted">Loading…</p>}
+        {jobs === null && !error && <Waiting>Loading jobs… {COLD_START}</Waiting>}
         {jobs?.length === 0 && <p className="muted">No jobs yet. Create one to start screening.</p>}
         <ul className="list">
           {jobs?.map((j) => (
